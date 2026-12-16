@@ -2,90 +2,64 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>橙线分屏</title>
+    <link rel="stylesheet" href="material.css">
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
     <main class="popup">
-      <header class="hero">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true"></span>
-          <div>
-            <p class="eyebrow">ORANGE SPLIT</p>
-            <h1>橙线分屏</h1>
-          </div>
+      <header>
+        <img src="icons/icon-128.png" width="44" height="44" alt="">
+        <div>
+          <h1>橙线分屏</h1>
+          <p>输入两个网址，留空可体验演示网页</p>
         </div>
-        <p class="intro">一条橙线，两个网页。拖动改变位置，旋转改变角度。</p>
       </header>
-
       <form id="splitForm" novalidate>
-        <div class="field">
-          <div class="field-heading">
-            <label class="field-label" for="pageA">
-              <span class="pane-dot pane-dot-a" aria-hidden="true"></span>
-              网页 A
-            </label>
-            <button class="current-site-button" type="button" data-target="pageA">
-              当前网站
-            </button>
-          </div>
-          <input
-            id="pageA"
-            name="pageA"
-            type="text"
-            inputmode="url"
-            autocomplete="url"
-            spellcheck="false"
-            placeholder="例如 https://example.com"
-          >
+        <div class="url-field">
+          <label class="pane-badge" data-pane="A" for="pageA" aria-label="网页 A">A</label>
+          <input id="pageA" name="pageA" type="text" inputmode="url" autocomplete="url"
+            spellcheck="false" placeholder="输入网页 A 的网址">
+          <button class="current-site-button" type="button" data-target="pageA" title="将当前网站填入网页 A">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>
+            当前网站
+          </button>
         </div>
-
-        <div class="field">
-          <div class="field-heading">
-            <label class="field-label" for="pageB">
-              <span class="pane-dot pane-dot-b" aria-hidden="true"></span>
-              网页 B
-            </label>
-            <button class="current-site-button" type="button" data-target="pageB">
-              当前网站
-            </button>
-          </div>
-          <input
-            id="pageB"
-            name="pageB"
-            type="text"
-            inputmode="url"
-            autocomplete="url"
-            spellcheck="false"
-            placeholder="例如 https://www.w3.org"
-          >
+        <div class="url-field">
+          <label class="pane-badge" data-pane="B" for="pageB" aria-label="网页 B">B</label>
+          <input id="pageB" name="pageB" type="text" inputmode="url" autocomplete="url"
+            spellcheck="false" placeholder="输入网页 B 的网址">
+          <button class="current-site-button" type="button" data-target="pageB" title="将当前网站填入网页 B">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>
+            当前网站
+          </button>
         </div>
-
-        <p id="formMessage" class="message" role="status" aria-live="polite"></p>
-
         <div class="actions">
-          <button class="secondary" id="swapButton" type="button">交换 A / B</button>
-          <button class="primary" type="submit">开始分屏</button>
+          <button class="button" id="swapButton" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V4L4 8m12-4v16l4-4"/></svg>
+            交换
+          </button>
+          <button class="button primary" type="submit">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 12h18"/></svg>
+            开始分屏
+          </button>
         </div>
+        <p id="formMessage" role="status"></p>
       </form>
-
-      <section class="slots-panel" aria-labelledby="slotsTitle">
-        <div class="slots-header">
-          <div>
-            <strong id="slotsTitle">常用网址</strong>
-            <span>保存 A / B 组合，点击“载入”恢复</span>
-          </div>
+      <section aria-labelledby="slotsTitle">
+        <div class="slots-heading">
+          <h2 id="slotsTitle">常用组合</h2>
+          <span id="slotCount"></span>
         </div>
         <div id="slotList" class="slot-list"></div>
       </section>
-
-      <section class="tips" aria-label="使用提示">
-        <p><strong>拖动</strong>橙线移动分割位置，默认拖动线两端的小点旋转。</p>
-        <p>留空时会打开内置演示页。网站若禁止被嵌入，请从分屏页设置中在新标签打开。</p>
-      </section>
+      <p class="footnote">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.3"/></svg>
+        网站禁止嵌入时，可从分屏设置中单独打开。
+      </p>
     </main>
-
+    <script src="material.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

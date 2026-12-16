@@ -66,38 +66,17 @@ function roundedRectangleInside(x, y, size, inset, radius) {
   return Math.hypot(x - nearestX, y - nearestY) <= radius;
 }
 
-function distanceToDiagonal(x, y, size) {
-  const x1 = size * 0.19;
-  const y1 = size * 0.81;
-  const x2 = size * 0.81;
-  const y2 = size * 0.19;
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const projection = Math.max(
-    0,
-    Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)),
-  );
-  const projectedX = x1 + projection * dx;
-  const projectedY = y1 + projection * dy;
-  return Math.hypot(x - projectedX, y - projectedY);
-}
-
 function colorAt(x, y, size) {
-  if (!roundedRectangleInside(x, y, size, size * 0.035, size * 0.23)) {
+  if (!roundedRectangleInside(x, y, size, size * 0.02, size * 0.3)) {
     return null;
   }
-
-  const lineDistance = distanceToDiagonal(x, y, size);
-  if (lineDistance < size * 0.047) {
-    return [255, 118, 26, 255];
+  const centerDistance = Math.hypot(x - size / 2, y - size / 2) / size;
+  const offset = (y + x * 0.4) / size - 0.7;
+  if (centerDistance < 0.073) return [170, 61, 0, 255];
+  if (centerDistance < 0.14 || Math.abs(offset) < 0.046) {
+    return [255, 250, 240, 255];
   }
-  if (lineDistance < size * 0.075) {
-    return [255, 253, 248, 255];
-  }
-
-  return x + y < size
-    ? [242, 233, 220, 255]
-    : [41, 69, 65, 255];
+  return offset < 0 ? [255, 126, 40, 255] : [30, 107, 92, 255];
 }
 
 function createIcon(size) {

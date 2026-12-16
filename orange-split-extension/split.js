@@ -1,5 +1,8 @@
+import { PaneHistory } from "./navigation.mjs";
 import {
   normalizeAngle,
+  navigationLayout,
+  demoInsets,
   rotateLineAroundPivot,
 } from "./geometry.mjs";
 
@@ -64,8 +67,6 @@ const audioBars = document.querySelector("#audioBars");
 const navPositive = document.querySelector("#navPositive");
 const navNegative = document.querySelector("#navNegative");
 const videoModeBadge = document.querySelector("#videoModeBadge");
-const edgeLabelA = document.querySelector(".edge-label-a");
-const edgeLabelB = document.querySelector(".edge-label-b");
 
 const geometryStorageKey = "orangeSplit.state";
 const settingsStorageKey = "orangeSplit.settings";
@@ -95,8 +96,8 @@ const state = {
   spanRatio: 0.18,
   dividerColor: "#ff761a",
   dividerThickness: 6,
-  backButtonColor: "#80f0ff",
-  forwardButtonColor: "#ffa8f3",
+  backButtonColor: "#ffe1cc",
+  forwardButtonColor: "#ccebe3",
 };
 
 const pages = {
@@ -109,7 +110,12 @@ const pages = {
 let dragState = null;
 let geometryFrame = 0;
 let hintTimer = 0;
-let rotateControlTimer = 0;
+let navigationTimer = 0;
+let badgeTimer = 0;
+let resetFrame = 0;
+let navigationOpen = false;
+let suppressGripClick = false;
+const navigationIdleMs = 4000;
 let audioAnimationFrame = 0;
 let audioDisplayStream = null;
 let audioContext = null;
@@ -134,7 +140,7 @@ const audioPairsByLevel = Array.from(
   { length: audioLevelCount },
   () => [],
 );
-const frameBridgeReadyFrames = new Set();
+const histories = new Map([[paneA, new PaneHistory()], [paneB, new PaneHistory()]]);
 
 function clamp(value, minimum, maximum) {
   return Math.min(Math.max(value, minimum), maximum);
@@ -259,76 +265,103 @@ async function persistPages() {
 }
 
 function setFrameSource(frame, url) {
-  if (frame.getAttribute("src") !== url) {
-    frame.setAttribute("src", url);
-  }
+  if (frame.getAttribute("src") === url) return;
+  histories.get(frame).record(url);
+  frame.src = url;
 }
 
-function applyPagesToFrames({ force = false } = {}) {
-  if (force || paneA.getAttribute("src") !== pages.a) {
-    setFrameSource(paneA, pages.a);
-  }
-  if (force || paneB.getAttribute("src") !== pages.b) {
-    setFrameSource(paneB, pages.b);
-  }
-
+function applyPagesToFrames() {
+  setFrameSource(paneA, pages.a);
+  setFrameSource(paneB, pages.b);
   addressA.value = pages.displayA;
   addressB.value = pages.displayB;
 }
 
 function updateAngleBadge() {
   angleBadge.textContent = `${Math.round(state.angle)}°`;
-  divider.setAttribute(
-    "aria-valuetext",
-    `角度 ${Math.round(state.angle)} 度`,
-  );
 }
 
-function getNavigationFrame(side) {
-  if (side === "positive") {
-    return state.swapped ? paneB : paneA;
-  }
-  return state.swapped ? paneA : paneB;
+function navigationFrame(cluster) {
+  return (cluster === navPositive) !== state.swapped ? paneA : paneB;
 }
 
-function getFrameForClusterPosition(cluster) {
-  const rect = cluster.getBoundingClientRect();
-  const geometry = getEffectiveGeometry();
-  const radians = (geometry.angle * Math.PI) / 180;
-  const normalX = Math.sin(radians);
-  const normalY = -Math.cos(radians);
-  const signedDistance =
-    (rect.left + rect.width / 2 - geometry.centerX) * normalX +
-    (rect.top + rect.height / 2 - geometry.centerY) * normalY;
-
-  return getNavigationFrame(
-    signedDistance >= 0 ? "positive" : "negative",
-  );
-}
-
-function updateNavigationLabels() {
-  const positiveFrame = getFrameForClusterPosition(navPositive);
-  const negativeFrame = getFrameForClusterPosition(navNegative);
-  const labels = {
-    back: "后退",
-    forward: "前进",
-    reload: "刷新",
-  };
-
-  for (const [cluster, frame] of [
-    [navPositive, positiveFrame],
-    [navNegative, negativeFrame],
-  ]) {
-    const paneName = frame === paneA ? "A" : "B";
-    const pageLabel = `网页 ${paneName}`;
-    cluster.dataset.pane = paneName;
-    cluster.setAttribute("aria-label", `${pageLabel}导航`);
+function updateNavigationButtons() {
+  for (const cluster of [navPositive, navNegative]) {
+    const frame = navigationFrame(cluster);
+    const name = frame === paneA ? "A" : "B";
+    if (cluster.dataset.pane !== name) {
+      cluster.dataset.pane = name;
+      cluster.querySelector(".pane-badge").textContent = name;
+      cluster.setAttribute("aria-label", `网页 ${name}导航`);
+    }
+    const history = histories.get(frame);
     for (const button of cluster.querySelectorAll("[data-command]")) {
-      const action = labels[button.dataset.command];
-      button.title = `${pageLabel}：${action}`;
-      button.setAttribute("aria-label", `${pageLabel}${action}`);
+      const command = button.dataset.command;
+      const label = { back: "后退", forward: "前进", reload: "刷新" }[command];
+      button.disabled = command !== "reload" && !history.canGo(command === "back" ? -1 : 1);
+      button.title = `网页 ${name} · ${label}${button.disabled ? "（暂无历史记录）" : ""}`;
+      button.setAttribute("aria-label", `网页 ${name}${label}`);
     }
   }
+}
+
+function positionNavigation(geometry) {
+  const layout = navigationLayout(geometry);
+  divider.classList.toggle("vertical-nav", layout.vertical);
+  for (const [cluster, point] of [[navPositive, layout.positive], [navNegative, layout.negative]]) {
+    cluster.style.setProperty("--nav-x", `${point.x}px`);
+    cluster.style.setProperty("--nav-y", `${point.y}px`);
+  }
+  if (state.rotationMode !== "center" || videoSafeMode) return;
+  // Prefer either end of the rail, with an inward fallback near a corner.
+  const angle = geometry.angle * Math.PI / 180;
+  const { width, height, centerX, centerY } = geometry;
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const horizontalRoom = (centerX < width / 2 ? 1 : -1) * 66;
+  const verticalRoom = (centerY < height / 2 ? 1 : -1) * 66;
+  const candidates = [[dx * 66, dy * 66], [-dx * 66, -dy * 66],
+    layout.vertical ? [0, verticalRoom] : [horizontalRoom, 0]];
+  const [x, y] = candidates.find(([x, y]) =>
+    centerX + x >= 22 && centerX + x <= width - 22 &&
+    centerY + y >= 22 && centerY + y <= height - 22 &&
+    [layout.positive, layout.negative].every((point) =>
+      Math.abs(point.x - x) >= (layout.vertical ? 51 : 121) ||
+      Math.abs(point.y - y) >= (layout.vertical ? 121 : 51)),
+  ) || candidates[2];
+  rotateHandle.style.left = `${x * dx + y * dy - 20}px`;
+  rotateHandle.style.top = `${y * dx - x * dy - 20}px`;
+}
+
+function restartNavigationTimer() {
+  window.clearTimeout(navigationTimer);
+  if (!navigationOpen || dragState) return;
+  navigationTimer = window.setTimeout(() => {
+    // Do not take controls away while a keyboard user is navigating them.
+    if (!divider.querySelector(".nav-button:focus-visible, .nav-button:active, .rotate-handle:focus-visible")) {
+      setNavigationOpen(false);
+    }
+  }, navigationIdleMs);
+}
+
+function setNavigationOpen(open) {
+  if (!open && !navigationOpen) return;
+  navigationOpen = open;
+  if (open) {
+    markInteracted();
+    setPanelOpen(false);
+    divider.classList.remove("is-active");
+    positionNavigation(getEffectiveGeometry());
+    updateNavigationButtons();
+  } else if (divider.contains(document.activeElement) && document.activeElement !== dragGrip) {
+    dragGrip.focus({ preventScroll: true });
+  }
+  divider.classList.toggle("nav-open", open);
+  dragGrip.setAttribute("aria-expanded", String(open));
+  dragGrip.title = open ? "收起导航" : "点击展开导航，拖动移动分屏线";
+  navPositive.inert = navNegative.inert = !open;
+  rotateHandle.hidden = !open || state.rotationMode !== "center" || videoSafeMode;
+  restartNavigationTimer();
 }
 
 function updateVideoSafeMode() {
@@ -339,7 +372,7 @@ function updateVideoSafeMode() {
     if (!videoSafeMode) {
       videoSafeMode = true;
       document.body.classList.add("video-safe-mode");
-      rotateHandle.hidden = true;
+      setNavigationOpen(false);
       videoModeBadge.hidden = false;
       scheduleGeometry();
     }
@@ -355,6 +388,7 @@ function updateVideoSafeMode() {
       return;
     }
     videoSafeMode = false;
+    setNavigationOpen(false);
     document.body.classList.remove("video-safe-mode");
     videoModeBadge.hidden = true;
     scheduleGeometry();
@@ -376,45 +410,49 @@ function armFrameBridge(frame) {
   }
 }
 
-function sendFrameNavigationCommand(frame, command) {
-  try {
-    const frameWindow = frame.contentWindow;
-    if (!frameWindow) {
-      return;
-    }
-
-    // This succeeds only for same-origin local demo frames.
-    void frameWindow.document;
-    if (command === "back") {
-      frameWindow.history.back();
-    } else if (command === "forward") {
-      frameWindow.history.forward();
-    } else if (command === "reload") {
-      frameWindow.location.reload();
-    }
+function navigatePane(frame, command) {
+  if (command !== "reload") {
+    histories.get(frame).go(frame, command === "back" ? -1 : 1);
+    updateNavigationButtons();
     return;
-  } catch {
-    // Cross-origin frames are controlled by the injected content-script bridge.
   }
-
+  if (frame.contentDocument) {
+    frame.contentWindow.location.reload();
+    return;
+  }
   armFrameBridge(frame);
-  try {
-    frame.contentWindow?.postMessage(
-      {
-        channel: navigationChannel,
-        type: "command",
-        token: navigationToken,
-        command,
-      },
-      "*",
-    );
-  } catch {
-    // Ignore frames that have been detached during navigation.
+  frame.contentWindow.postMessage({
+    channel: navigationChannel, type: "command", token: navigationToken, command,
+  }, "*");
+}
+
+function observeFrame(frame) {
+  videoPlayingFrames.delete(frame);
+  updateVideoSafeMode();
+  if (!frame.contentDocument) {
+    armFrameBridge(frame);
+    return;
   }
 
+  const child = frame.contentWindow;
+  const record = (event) => {
+    const url = child.location.href;
+    if (url === "about:blank") return;
+    histories.get(frame).record(url, event?.navigationType === "replace");
+    if (navigationOpen) updateNavigationButtons();
+  };
+  record();
+  if (child.navigation) {
+    child.navigation.addEventListener("currententrychange", record);
+  } else {
+    child.addEventListener("hashchange", record);
+    child.addEventListener("popstate", record);
+  }
 }
 
 function buttonInkForBackground(color) {
+  if (color === "#ffe1cc") return "#663519";
+  if (color === "#ccebe3") return "#184f45";
   if (color === "#80f0ff") {
     return "#176875";
   }
@@ -447,6 +485,7 @@ function buttonInkForBackground(color) {
 function renderAppearance() {
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty("--divider-color", state.dividerColor);
+  rootStyle.setProperty("--grip-ink", buttonInkForBackground(state.dividerColor));
   rootStyle.setProperty(
     "--divider-width",
     `${state.dividerThickness}px`,
@@ -480,8 +519,8 @@ function renderAppearance() {
     state.forwardButtonColor.toUpperCase();
   navColorTitle.textContent =
     activeNavColorTarget === "back"
-      ? "选择返回按钮颜色"
-      : "选择下一页按钮颜色";
+      ? "选择后退按钮颜色"
+      : "选择前进按钮颜色";
   const activeNavColor =
     activeNavColorTarget === "back"
       ? state.backButtonColor
@@ -509,14 +548,14 @@ function controlRadius() {
   return state.spanRatio * Math.min(window.innerWidth, window.innerHeight);
 }
 
-function constrainHorizontalCenter() {
-  const width = window.innerWidth;
-  const effectiveAngle = videoSafeMode ? 90 : state.angle;
-  const radians = (effectiveAngle * Math.PI) / 180;
-  const handleHorizontalReach =
-    Math.abs(Math.cos(radians)) * controlRadius() + 20;
-  const minimumFraction = Math.min(handleHorizontalReach / width, 0.5);
-  state.x = clamp(state.x, minimumFraction, 1 - minimumFraction);
+function constrainCenter() {
+  const { width, height, angle } = getEffectiveGeometry();
+  const radians = (angle * Math.PI) / 180;
+  const reach = state.rotationMode === "two-point" && !videoSafeMode ? controlRadius() : 0;
+  const minX = Math.min(0.5, (Math.abs(Math.cos(radians)) * reach + 24) / width);
+  const minY = Math.min(0.5, (Math.abs(Math.sin(radians)) * reach + 24) / height);
+  state.x = clamp(state.x, minX, 1 - minX);
+  if (!videoSafeMode) state.y = clamp(state.y, minY, 1 - minY);
 }
 
 function getEffectiveGeometry() {
@@ -597,17 +636,28 @@ function updatePaneMask(frame, maskBody, anchor, side, geometry) {
     `rotate(${-angle}deg)`;
 }
 
+// The example pages occupy a full iframe, just like an external site.
+// Fit their content to the visible side so it survives swaps and rotation.
+function layoutDemo(frame, geometry) {
+  const root = frame.contentDocument?.documentElement;
+  if (!root) return;
+  const direction = frame === navigationFrame(navPositive) ? 1 : -1;
+  const inset = demoInsets(geometry, direction);
+  root.style.setProperty("--pane-inset", inset.map(value => `${value}px`).join(" "));
+}
+
 function renderGeometry() {
   geometryFrame = 0;
-  constrainHorizontalCenter();
+  constrainCenter();
   const geometry = getEffectiveGeometry();
   const { width, height, centerX, centerY, angle } = geometry;
-  const diagonal = Math.hypot(width, height) * 1.2 + 40;
+  const diagonal = Math.hypot(width, height) * 2 + 40;
   const radius = controlRadius();
 
   document.documentElement.style.setProperty("--diagonal", `${diagonal}px`);
   divider.style.left = `${centerX}px`;
   divider.style.top = `${centerY}px`;
+  panelToggle.classList.toggle("move-left", centerX > width - 145 && centerY < 100);
   dividerRotor.style.transform = `rotate(${angle}deg)`;
   leftHandle.style.left = `${-radius - 10}px`;
   rightHandle.style.left = `${radius - 10}px`;
@@ -626,10 +676,10 @@ function renderGeometry() {
     state.swapped ? "positive" : "negative",
     geometry,
   );
-  updateNavigationLabels();
-
-  edgeLabelA.textContent = state.swapped ? "B" : "A";
-  edgeLabelB.textContent = state.swapped ? "A" : "B";
+  if (navigationOpen && !dragState) positionNavigation(geometry);
+  for (const [frame, url] of [[paneA, demoAUrl], [paneB, demoBUrl]]) {
+    if (frame.getAttribute("src") === url) layoutDemo(frame, geometry);
+  }
   updateAngleBadge();
 }
 
@@ -646,13 +696,18 @@ function markInteracted() {
 }
 
 function beginMove(event, { centerClick = false } = {}) {
-  if (event.button !== 0) {
+  if (event.button !== 0 || dragState || !event.isPrimary) {
     return;
   }
 
-  event.preventDefault();
+  if (!centerClick) event.preventDefault();
   markInteracted();
-  divider.classList.add("is-active");
+  suppressGripClick = false;
+  if (centerClick) {
+    window.clearTimeout(navigationTimer);
+  } else {
+    setNavigationOpen(false);
+  }
   event.currentTarget.setPointerCapture(event.pointerId);
   dragState = {
     mode: "move",
@@ -669,14 +724,15 @@ function beginMove(event, { centerClick = false } = {}) {
 }
 
 function beginEndpointRotate(event, side) {
-  if (event.button !== 0) {
+  if (event.button !== 0 || dragState || !event.isPrimary) {
     return;
   }
 
   event.preventDefault();
   event.stopPropagation();
   markInteracted();
-  divider.classList.add("is-active");
+  setNavigationOpen(false);
+  showAngle();
   event.currentTarget.setPointerCapture(event.pointerId);
   const points = getControlPoints();
 
@@ -694,16 +750,15 @@ function beginEndpointRotate(event, side) {
 }
 
 function beginRotate(event) {
-  if (event.button !== 0) {
+  if (event.button !== 0 || dragState || !event.isPrimary) {
     return;
   }
 
   event.preventDefault();
   event.stopPropagation();
-  window.clearTimeout(rotateControlTimer);
-  revealRotateControl();
+  window.clearTimeout(navigationTimer);
   markInteracted();
-  divider.classList.add("is-active");
+  showAngle();
   rotateHandle.setPointerCapture(event.pointerId);
 
   const centerX = state.x * window.innerWidth;
@@ -728,17 +783,18 @@ function continueDrag(event) {
   }
 
   event.preventDefault();
-  if (
-    dragState.mode !== "endpoint-rotate" &&
-    Math.hypot(
-      event.clientX - dragState.startClientX,
-      event.clientY - dragState.startClientY,
-    ) > 3
-  ) {
-    dragState.moved = true;
-  }
-
   if (dragState.mode === "move") {
+    if (!dragState.moved) {
+      const distance = Math.hypot(
+        event.clientX - dragState.startClientX,
+        event.clientY - dragState.startClientY,
+      );
+      if (distance < (event.pointerType === "touch" ? 8 : 4)) return;
+      dragState.moved = true;
+      suppressGripClick = dragState.centerClick;
+      setNavigationOpen(false);
+      showAngle();
+    }
     const deltaX = (event.clientX - dragState.startClientX) / window.innerWidth;
     state.x = clamp(dragState.startX + deltaX, 0, 1);
     if (!videoSafeMode) {
@@ -781,62 +837,40 @@ function continueDrag(event) {
   scheduleGeometry();
 }
 
-function endDrag(event) {
-  if (!dragState || event.pointerId !== dragState.pointerId) {
-    return;
-  }
+function showAngle() {
+  window.clearTimeout(badgeTimer);
+  divider.classList.add("is-active");
+}
 
+function fadeAngle() {
+  window.clearTimeout(badgeTimer);
+  badgeTimer = window.setTimeout(() => divider.classList.remove("is-active"), 550);
+}
+
+function endDrag(event) {
+  if (!dragState || event.pointerId !== dragState.pointerId) return;
   const finishedDrag = dragState;
+  dragState = null;
   if (finishedDrag.captureTarget.hasPointerCapture(event.pointerId)) {
     finishedDrag.captureTarget.releasePointerCapture(event.pointerId);
   }
-  dragState = null;
   document.body.classList.remove("dragging");
-  window.setTimeout(() => divider.classList.remove("is-active"), 650);
-  if (
-    finishedDrag.mode === "move" &&
-    finishedDrag.centerClick &&
-    !finishedDrag.moved &&
-    state.rotationMode === "center"
-  ) {
-    revealRotateControl();
+  fadeAngle();
+  if (finishedDrag.mode === "rotate" && navigationOpen) {
+    positionNavigation(getEffectiveGeometry());
   }
-  if (finishedDrag.mode === "rotate") {
-    scheduleRotateControlHide();
+  restartNavigationTimer();
+  if (finishedDrag.moved || finishedDrag.mode === "rotate") {
+    constrainCenter();
+    persistGeometry();
   }
-  persistGeometry();
-}
-
-function revealRotateControl() {
-  if (state.rotationMode !== "center") {
-    return;
-  }
-
-  rotateHandle.hidden = false;
-  window.clearTimeout(rotateControlTimer);
-  rotateControlTimer = window.setTimeout(hideRotateControl, 5000);
-}
-
-function hideRotateControl() {
-  if (dragState?.mode === "rotate") {
-    return;
-  }
-  rotateHandle.hidden = true;
-}
-
-function scheduleRotateControlHide() {
-  window.clearTimeout(rotateControlTimer);
-  rotateControlTimer = window.setTimeout(hideRotateControl, 5000);
 }
 
 function handleGripKeyboard(event) {
   const key = event.key;
-  if (
-    state.rotationMode === "center" &&
-    (key === "Enter" || key === " ")
-  ) {
+  if (key === "Enter" || key === " ") {
     event.preventDefault();
-    revealRotateControl();
+    if (!event.repeat) setNavigationOpen(!navigationOpen);
     return;
   }
   if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) {
@@ -845,7 +879,8 @@ function handleGripKeyboard(event) {
 
   event.preventDefault();
   markInteracted();
-  divider.classList.add("is-active");
+  setNavigationOpen(false);
+  showAngle();
 
   if (event.shiftKey) {
     if (key === "ArrowLeft" || key === "ArrowUp") {
@@ -866,9 +901,10 @@ function handleGripKeyboard(event) {
     }
   }
 
+  constrainCenter();
   scheduleGeometry();
   persistGeometry();
-  window.setTimeout(() => divider.classList.remove("is-active"), 650);
+  fadeAngle();
 }
 
 function setRotationMode(mode, { persist = true } = {}) {
@@ -881,12 +917,9 @@ function setRotationMode(mode, { persist = true } = {}) {
   rotationTwoPoint.checked = mode === "two-point";
   rotationCenter.checked = mode === "center";
   gestureAction.textContent =
-    mode === "two-point" ? "拖动两端小点旋转" : "点击中心点旋转";
-
-  if (mode === "two-point") {
-    rotateHandle.hidden = true;
-    window.clearTimeout(rotateControlTimer);
-  }
+    mode === "two-point" ? "拖动端点旋转" : "拖动旋转键调整角度";
+  setNavigationOpen(false);
+  scheduleGeometry();
 
   if (persist) {
     persistGeometry();
@@ -895,9 +928,13 @@ function setRotationMode(mode, { persist = true } = {}) {
 
 function setPanelOpen(isOpen) {
   controlPanel.hidden = !isOpen;
+  controlPanel.inert = !isOpen;
   panelToggle.setAttribute("aria-expanded", String(isOpen));
   splitStage.classList.toggle("panel-open", isOpen);
   if (isOpen) {
+    setNavigationOpen(false);
+    markInteracted();
+    panelClose.focus({ preventScroll: true });
     addressMessage.textContent = "";
   } else {
     closeAppearancePopovers();
@@ -947,6 +984,8 @@ function toggleAppearancePopover(target) {
     String(shouldShowNavColor && activeNavColorTarget === "forward"),
   );
   renderAppearance();
+  const popover = [colorPopover, thicknessPopover, navColorPopover].find((item) => !item.hidden);
+  popover?.scrollIntoView({ block: "nearest", behavior: "auto" });
 }
 
 function setDividerColor(value, { persist = true } = {}) {
@@ -1250,17 +1289,32 @@ function swapPanes() {
   state.swapped = !state.swapped;
   scheduleGeometry();
   persistGeometry();
-  addressMessage.textContent = "已交换两个网页的显示位置，当前页面未重新加载。";
+  addressMessage.textContent = "已交换位置，网页内容保持不变。";
 }
 
 function resetDivider() {
-  state.x = 0.5;
-  state.y = 0.5;
-  state.angle = 0;
-  state.spanRatio = 0.18;
-  scheduleGeometry();
-  persistGeometry();
-  addressMessage.textContent = "橙线已恢复到屏幕中央。";
+  window.cancelAnimationFrame(resetFrame);
+  const start = performance.now();
+  const initial = { ...state };
+  const angle = initial.angle > 180 ? initial.angle - 360 : initial.angle;
+  const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 380;
+  function step(now) {
+    const progress = duration ? clamp((now - start) / duration, 0, 1) : 1;
+    const remaining = (1 - progress) ** 3;
+    state.x = 0.5 + (initial.x - 0.5) * remaining;
+    state.y = 0.5 + (initial.y - 0.5) * remaining;
+    state.spanRatio = 0.18 + (initial.spanRatio - 0.18) * remaining;
+    state.angle = normalizeAngle(angle * remaining);
+    renderGeometry();
+    if (progress < 1) {
+      resetFrame = window.requestAnimationFrame(step);
+    } else {
+      resetFrame = 0;
+      persistGeometry();
+    }
+  }
+  step(start);
+  addressMessage.textContent = "分屏线已复位。";
 }
 
 function openPage(url) {
@@ -1273,9 +1327,21 @@ function openPage(url) {
 
 function wireEvents() {
   buildAudioBars();
+  const interruptReset = () => {
+    if (!resetFrame) return;
+    window.cancelAnimationFrame(resetFrame);
+    resetFrame = 0;
+    persistGeometry();
+  };
+  divider.addEventListener("pointerdown", interruptReset, true);
+  divider.addEventListener("keydown", interruptReset, true);
   dragRail.addEventListener("pointerdown", beginMove);
   dragGrip.addEventListener("pointerdown", (event) => {
     beginMove(event, { centerClick: true });
+  });
+  dragGrip.addEventListener("click", (event) => {
+    if (event.detail === 0 || !suppressGripClick) setNavigationOpen(!navigationOpen);
+    suppressGripClick = false;
   });
   leftHandle.addEventListener("pointerdown", (event) => {
     beginEndpointRotate(event, "left");
@@ -1296,13 +1362,29 @@ function wireEvents() {
     target.addEventListener("pointermove", continueDrag);
     target.addEventListener("pointerup", endDrag);
     target.addEventListener("pointercancel", endDrag);
-    target.addEventListener("lostpointercapture", () => {
-      dragState = null;
-      document.body.classList.remove("dragging");
-      scheduleRotateControlHide();
-      persistGeometry();
-    });
+    target.addEventListener("lostpointercapture", endDrag);
   }
+  divider.addEventListener("pointermove", () => {
+    if (navigationOpen && !dragState) restartNavigationTimer();
+  });
+  divider.addEventListener("focusout", (event) => {
+    if (navigationOpen && event.relatedTarget && !divider.contains(event.relatedTarget)) {
+      setNavigationOpen(false);
+    } else if (navigationOpen) {
+      restartNavigationTimer();
+    }
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!divider.contains(event.target)) setNavigationOpen(false);
+    if (!controlPanel.hidden && !controlPanel.contains(event.target) && !panelToggle.contains(event.target)) {
+      setPanelOpen(false);
+    }
+  }, true);
+  // A click in an iframe never bubbles to its parent document.
+  window.addEventListener("blur", () => {
+    setNavigationOpen(false);
+    if (document.activeElement instanceof HTMLIFrameElement) setPanelOpen(false);
+  });
 
   panelToggle.addEventListener("click", () => {
     setPanelOpen(controlPanel.hidden);
@@ -1314,8 +1396,8 @@ function wireEvents() {
   addressForm.addEventListener("submit", applyAddressForm);
   swapPanesButton.addEventListener("click", swapPanes);
   resetDividerButton.addEventListener("click", resetDivider);
-  openPaneAButton.addEventListener("click", () => openPage(pages.a));
-  openPaneBButton.addEventListener("click", () => openPage(pages.b));
+  openPaneAButton.addEventListener("click", () => openPage(histories.get(paneA).current || pages.a));
+  openPaneBButton.addEventListener("click", () => openPage(histories.get(paneB).current || pages.b));
   rotationTwoPoint.addEventListener("change", () => {
     if (rotationTwoPoint.checked) {
       setRotationMode("two-point");
@@ -1324,8 +1406,7 @@ function wireEvents() {
   rotationCenter.addEventListener("change", () => {
     if (rotationCenter.checked) {
       setRotationMode("center");
-      addressMessage.textContent =
-        "中心旋转已启用。点击橙色中心小点，旋转按钮会显示 5 秒。";
+      addressMessage.textContent = "";
     }
   });
   colorPickerToggle.addEventListener("click", () => {
@@ -1382,8 +1463,9 @@ function wireEvents() {
 
       event.preventDefault();
       event.stopPropagation();
-      const frame = getFrameForClusterPosition(cluster);
-      sendFrameNavigationCommand(frame, button.dataset.command);
+      if (!navigationOpen || button.disabled) return;
+      navigatePane(navigationFrame(cluster), button.dataset.command);
+      restartNavigationTimer();
     });
   }
 
@@ -1392,6 +1474,7 @@ function wireEvents() {
     passive: true,
   });
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) setNavigationOpen(false);
     if (document.hidden && audioActive) {
       stopAudioResponse({
         status: "页面隐藏后已停止音频响应",
@@ -1403,18 +1486,12 @@ function wireEvents() {
       stopAudioResponse();
     }
   });
-  paneA.addEventListener("load", () => {
-    frameBridgeReadyFrames.delete(paneA);
-    videoPlayingFrames.delete(paneA);
-    updateVideoSafeMode();
-    window.setTimeout(() => armFrameBridge(paneA), 0);
-  });
-  paneB.addEventListener("load", () => {
-    frameBridgeReadyFrames.delete(paneB);
-    videoPlayingFrames.delete(paneB);
-    updateVideoSafeMode();
-    window.setTimeout(() => armFrameBridge(paneB), 0);
-  });
+  for (const frame of [paneA, paneB]) {
+    frame.addEventListener("load", () => {
+      observeFrame(frame);
+      if (frame.contentDocument) layoutDemo(frame, getEffectiveGeometry());
+    });
+  }
   window.addEventListener("message", (event) => {
     if (
       event.data?.channel !== navigationChannel ||
@@ -1433,10 +1510,16 @@ function wireEvents() {
       return;
     }
 
-    if (event.data.type === "ready" && sourceFrame === paneA) {
-      frameBridgeReadyFrames.add(paneA);
-    } else if (event.data.type === "ready" && sourceFrame === paneB) {
-      frameBridgeReadyFrames.add(paneB);
+    if (event.data.type === "ready" || event.data.type === "location") {
+      let url;
+      try {
+        url = new URL(event.data.url);
+      } catch {
+        return;
+      }
+      if (!/^https?:$/.test(url.protocol) || url.origin !== event.origin) return;
+      histories.get(sourceFrame).record(url.href, event.data.replace === true);
+      if (navigationOpen) updateNavigationButtons();
     } else if (event.data.type === "media-state") {
       if (event.data.playing) {
         videoPlayingFrames.add(sourceFrame);
@@ -1450,7 +1533,10 @@ function wireEvents() {
     if (event.key !== "Escape") {
       return;
     }
-    if (
+    if (navigationOpen) {
+      setNavigationOpen(false);
+      dragGrip.focus({ preventScroll: true });
+    } else if (
       !colorPopover.hidden ||
       !thicknessPopover.hidden ||
       !navColorPopover.hidden
@@ -1505,8 +1591,16 @@ async function initialize() {
   const queryA = query.has("a") ? query.get("a") : storedSettings.pageA;
   const queryB = query.has("b") ? query.get("b") : storedSettings.pageB;
 
-  const nextA = normalizeUrl(queryA, demoAUrl);
-  const nextB = normalizeUrl(queryB, demoBUrl);
+  // A draft can be incomplete when the popup closes mid-edit.
+  function readAddress(value, fallback) {
+    try {
+      return normalizeUrl(value, fallback);
+    } catch {
+      return { url: fallback, display: String(value || "") };
+    }
+  }
+  const nextA = readAddress(queryA, demoAUrl);
+  const nextB = readAddress(queryB, demoBUrl);
   pages.a = nextA.url;
   pages.b = nextB.url;
   pages.displayA = nextA.display;
@@ -1516,13 +1610,10 @@ async function initialize() {
   setRotationMode(state.rotationMode, { persist: false });
   renderAppearance();
   renderGeometry();
-  window.setTimeout(() => {
-    armFrameBridge(paneA);
-    armFrameBridge(paneB);
-  }, 0);
   setPanelOpen(query.get("panel") === "1");
 
-  hintTimer = window.setTimeout(markInteracted, 6000);
+  if (!pages.displayA && !pages.displayB) markInteracted();
+  else hintTimer = window.setTimeout(markInteracted, 5000);
 }
 
 wireEvents();

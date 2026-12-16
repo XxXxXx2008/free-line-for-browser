@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360">
+  <defs>
+    <clipPath id="sky">
+      <path d="M117 109C136 34 243 5 308 48C355 0 476 29 498 104C574 140 564 236 503 258C477 341 390 352 328 321C249 370 148 333 134 284C49 260 40 141 117 109Z"/>
+    </clipPath>
+    <path id="star" d="M0-16Q2-2 14 0Q2 2 0 16Q-2 2-14 0Q-2-2 0-16"/>
+    <path id="pine" d="M0 0v-9h-19l13-24h-8l10-22h-6L0-82l10 27H4l10 22H6L19-9H2v9Z"/>
+    <path id="wave" d="M0 0q15-6 32 0t32 0" stroke-linecap="round" fill="none"/>
+  </defs>
+  <g clip-path="url(#sky)">
+    <path fill="#80cfc1" d="M0 0H600V360H0Z"/>
+    <path fill="#51afa8" d="M70 194Q176 60 303 87T578 49V-5H36Z"/>
+    <path fill="#2e8786" d="M100 112Q220 28 327 61T586 6V-6H49Z"/>
+    <path fill="#fff1bb" d="M268 61a51 51 0 1 0 45 76 47 47 0 0 1-45-76Z"/>
+    <g fill="#e0f8dd">
+      <use href="#star" transform="translate(171 113) scale(.6)"/>
+      <use href="#star" transform="translate(314 96) scale(.72)"/>
+      <use href="#star" transform="translate(455 84) scale(.54)"/>
+      <use href="#star" transform="translate(371 58) scale(.39)"/>
+      <circle cx="208" cy="88" r="2.8"/><circle cx="275" cy="51" r="2.8"/>
+      <circle cx="331" cy="128" r="2.5"/><circle cx="476" cy="110" r="2.5"/>
+      <circle cx="399" cy="90" r="2.5"/><circle cx="362" cy="107" r="2.2"/>
+      <circle cx="187" cy="133" r="2.3"/><circle cx="440" cy="139" r="2.5"/>
+    </g>
+    <path d="M60 185Q140 145 244 206Q283 216 370 173T534 171V244H60Z" fill="#459c92"/>
+    <path d="M276 223Q331 190 380 190C440 190 458 144 506 135L586 141V237H267Z" fill="#317d79"/>
+    <path d="M56 153Q124 146 156 179T286 224L41 238Z" fill="#196263"/>
+    <path fill="#62bdb1" d="M0 218H600V360H0Z"/>
+    <path d="M0 251Q148 223 300 251T600 245V360H0Z" fill="#399b97"/>
+    <path d="M0 271Q105 256 308 289T566 265V364H0Z" fill="#207b7b"/>
+    <path d="M364 121 196 161 364 134Z" fill="#fff5b7" opacity=".62"/>
+    <g transform="translate(375 122)">
+      <path d="M-9 16H9L18 85H-18Z" fill="#fff1ca"/>
+      <path d="M0 16h9l9 69H0Z" fill="#ffc88a"/>
+      <path d="M-10 28H10L13 45H-13ZM-14 58H14L16 74H-16Z" fill="#d8653f"/>
+      <path d="M-10 0h20v15h-20Z" fill="#ffe68c" stroke="#154f54" stroke-width="3"/>
+      <path d="M-15 0 0-12 15 0ZM-15 14h30v5h-30Z" fill="#12464b"/>
+      <path d="M0-12V-19M0 1V14" stroke="#12464b" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g fill="#104f52">
+      <use href="#pine" transform="translate(411 207) scale(.8)"/>
+      <use href="#pine" transform="translate(429 202) scale(.5)"/>
+      <path d="M300 225Q326 193 383 200Q456 211 497 148L573 131V226Z"/>
+    </g>
+    <g fill="#f6eebe">
+      <rect x="226" y="229" width="57" height="4" rx="2"/><rect x="246" y="240" width="21" height="4" rx="2"/>
+      <rect x="239" y="251" width="40" height="4" rx="2"/><rect x="252" y="264" width="13" height="3" rx="1.5"/>
+    </g>
+    <g stroke="#a0e4ce" stroke-width="3">
+      <use href="#wave" x="292" y="282"/><use href="#wave" x="183" y="274"/>
+      <use href="#wave" x="416" y="251"/><use href="#wave" x="135" y="236"/>
+    </g>
+    <path d="M315 260h65l-13 14h-37Z" fill="#103e48"/>
+    <path d="M348 259v-60" stroke="#16494d" stroke-width="3"/>
+    <path d="M344 208v46h-32Z" fill="#fff5db"/><path d="M352 214v40h23Z" fill="#fa9d62"/>
+    <g fill="#123f45">
+      <path d="M59 204C120 208 155 265 249 292L291 356H42Z"/>
+      <use href="#pine" transform="translate(130 254) scale(1.38)"/>
+      <use href="#pine" transform="translate(161 271) scale(.92)"/>
+      <use href="#pine" transform="translate(184 285) scale(.66)"/>
+      <use href="#pine" transform="translate(476 295) scale(1.45)"/>
+      <use href="#pine" transform="translate(444 312) scale(.82)"/>
+      <path d="M344 353Q459 256 595 257L590 357Z"/>
+    </g>
+  </g>
+  <g fill="#2f9888">
+    <use href="#star" transform="translate(516 70) scale(1.08)"/>
+    <use href="#star" transform="translate(87 274) scale(.85)"/>
+    <circle cx="100" cy="296" r="4"/><circle cx="540" cy="92" r="5"/>
+  </g>
+</svg>

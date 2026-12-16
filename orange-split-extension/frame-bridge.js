@@ -9,7 +9,7 @@
   let mediaIntentTimer = 0;
 
   function isExtensionOrigin(origin) {
-    return origin.startsWith("chrome-extension://");
+    return origin === "chrome-extension://" + chrome.runtime.id;
   }
 
   function navigateInFrame(url) {
@@ -68,6 +68,20 @@
       return;
     }
     armed = true;
+    // Only the owning split view receives these updates. No browsing
+    // history is collected outside its two direct children.
+    const changed = (event) => {
+      window.parent.postMessage({
+        channel, type: "location", token, url: location.href,
+        replace: event.navigationType === "replace",
+      }, parentOrigin);
+    };
+    if (window.navigation) {
+      navigation.addEventListener("currententrychange", changed);
+    } else {
+      window.addEventListener("hashchange", changed);
+      window.addEventListener("popstate", changed);
+    }
     document.addEventListener("click", handleClick, true);
     document.addEventListener("submit", handleSubmit, true);
     document.addEventListener(
@@ -148,11 +162,7 @@
   }
 
   function handleCommand(message) {
-    if (message.command === "back") {
-      window.history.back();
-    } else if (message.command === "forward") {
-      window.history.forward();
-    } else if (message.command === "reload") {
+    if (message.command === "reload") {
       window.location.reload();
     }
   }
@@ -175,6 +185,7 @@
         {
           channel,
           type: "ready",
+          url: location.href,
           token,
         },
         event.origin,

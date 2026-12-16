@@ -74,7 +74,7 @@
   function compactUrl(value) {
     const trimmed = String(value || "").trim();
     if (!trimmed) {
-      return "空";
+      return "演示页";
     }
     return trimmed
       .replace(/^https?:\/\//i, "")
@@ -84,19 +84,21 @@
 
   function renderSlots() {
     slotList.replaceChildren();
+    document.querySelector("#slotCount").textContent = `${slots.filter(Boolean).length} / ${slotCount}`;
 
     slots.forEach((slot, index) => {
       const row = document.createElement("div");
-      row.className = "slot-row";
+      row.className = slot ? "slot-row filled" : "slot-row";
 
       const summary = document.createElement("div");
       summary.className = "slot-summary";
       const title = document.createElement("strong");
-      title.textContent = `槽位 ${index + 1}`;
+      title.textContent = `组合 ${index + 1}`;
       const urls = document.createElement("span");
       urls.textContent = slot
         ? `${compactUrl(slot.pageA)} / ${compactUrl(slot.pageB)}`
         : "尚未保存";
+      if (slot) urls.title = [slot.pageA, slot.pageB].join("\n");
       summary.append(title, urls);
 
       const loadButton = document.createElement("button");
@@ -104,6 +106,7 @@
       loadButton.className = "slot-action";
       loadButton.textContent = "载入";
       loadButton.disabled = !slot;
+      loadButton.setAttribute("aria-label", `载入组合 ${index + 1}`);
       loadButton.addEventListener("click", () => {
         if (!slot) {
           return;
@@ -111,13 +114,14 @@
         pageAInput.value = slot.pageA || "";
         pageBInput.value = slot.pageB || "";
         persistDraft();
-        setMessage(`已载入槽位 ${index + 1}。`);
+        setMessage(`已载入组合 ${index + 1}。`);
       });
 
       const saveButton = document.createElement("button");
       saveButton.type = "button";
       saveButton.className = "slot-action";
-      saveButton.textContent = "保存";
+      saveButton.textContent = slot ? "替换" : "保存";
+      saveButton.setAttribute("aria-label", `${saveButton.textContent}组合 ${index + 1}`);
       saveButton.addEventListener("click", () => saveSlot(index));
 
       row.append(summary, loadButton, saveButton);
@@ -134,7 +138,7 @@
     try {
       await extensionApi.storage.local.set({ [slotsStorageKey]: slots });
     } catch {
-      setMessage("常用网址槽位保存失败。");
+      setMessage("常用组合保存失败。");
     }
   }
 
@@ -143,7 +147,7 @@
       const pageA = normalizeUrl(pageAInput.value);
       const pageB = normalizeUrl(pageBInput.value);
       if (!pageA && !pageB) {
-        setMessage("请先填写至少一个网址，再保存到槽位。");
+        setMessage("请先填写至少一个网址，再保存为组合。");
         return;
       }
 
@@ -153,9 +157,9 @@
       persistDraft();
       persistSlots();
       renderSlots();
-      setMessage(`当前网址组合已保存到槽位 ${index + 1}。`);
+      setMessage(`已保存为组合 ${index + 1}。`);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "无法保存槽位。");
+      setMessage(error instanceof Error ? error.message : "无法保存组合。");
     }
   }
 
@@ -311,15 +315,24 @@
     pageBInput.value = previousA;
     persistDraft();
     setMessage("");
-    pageAInput.focus();
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      for (const [field, offset] of [[pageAInput, 12], [pageBInput, -12]]) {
+        field.animate([{ transform: `translateY(${offset}px)`, opacity: .25 }, { transform: "none", opacity: 1 }],
+          { duration: 260, easing: "cubic-bezier(.2, 0, 0, 1)" });
+      }
+      swapButton.querySelector("svg").animate([{ transform: "rotate(-180deg)" }, { transform: "rotate(0)" }],
+        { duration: 320, easing: "cubic-bezier(.2, 0, 0, 1)" });
+    }
   });
 
   for (const button of currentSiteButtons) {
     button.addEventListener("click", () => fillCurrentSite(button));
   }
 
-  pageAInput.addEventListener("input", persistDraft);
-  pageBInput.addEventListener("input", persistDraft);
+  form.addEventListener("input", () => {
+    setMessage("");
+    persistDraft();
+  });
   window.addEventListener("pagehide", persistDraft);
 
   form.addEventListener("submit", async function (event) {
@@ -330,6 +343,8 @@
       const pageA = normalizeUrl(pageAInput.value);
       const pageB = normalizeUrl(pageBInput.value);
       const settings = { pageA, pageB, updatedAt: Date.now() };
+      pageAInput.value = pageA;
+      pageBInput.value = pageB;
       await saveSettings(settings);
       openSplit(pageA, pageB);
       window.close();

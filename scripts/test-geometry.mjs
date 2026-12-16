@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   createClipPolygons,
   normalizeAngle,
+  navigationLayout,
   polygonArea,
   rotateLineAroundPivot,
 } from "../orange-split-extension/geometry.mjs";
@@ -84,4 +85,25 @@ for (const side of ["left", "right"]) {
   assertClose((side === "left" ? right : left).y, pivot.y);
 }
 
+for (const [width, height] of [[1280, 720], [360, 740], [320, 260]]) {
+  for (let angle = 0; angle < 360; angle += 5) {
+    for (const centerX of [24, width / 2, width - 24]) {
+      for (const centerY of [24, height / 2, height - 24]) {
+        const { positive, negative, vertical } = navigationLayout({
+          width, height, angle, centerX, centerY,
+        });
+        const [halfWidth, halfHeight] = vertical ? [28, 98] : [98, 28];
+        for (const { x, y } of [positive, negative]) {
+          assert.ok(centerX + x >= halfWidth && centerX + x <= width - halfWidth);
+          assert.ok(centerY + y >= halfHeight && centerY + y <= height - halfHeight);
+          assert.ok(Math.abs(x) >= halfWidth + 22 || Math.abs(y) >= halfHeight + 22);
+        }
+        assert.ok(
+          Math.abs(positive.x - negative.x) >= halfWidth * 2 ||
+          Math.abs(positive.y - negative.y) >= halfHeight * 2,
+        );
+      }
+    }
+  }
+}
 console.log("Geometry tests passed.");

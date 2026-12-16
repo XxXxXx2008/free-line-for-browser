@@ -2,21 +2,27 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>网页 B · 示例</title>
+    <link rel="stylesheet" href="material.css">
     <link rel="stylesheet" href="demo.css">
   </head>
   <body class="demo-b">
-    <main class="demo-shell">
-      <p class="demo-index">PANE B · 02</p>
-      <h1>另一半，<br>同时在线。</h1>
-      <p class="demo-copy">两个页面由同一条线组合，却没有谁替换谁。你可以随时从设置中换成任意可嵌入网页。</p>
-      <div class="demo-card">
-        <span class="demo-card-label">快捷键</span>
-        <strong>方向键移动橙线</strong>
-        <p>聚焦中央小点后，可用 Shift + 方向键调整角度。</p>
+    <main class="scene">
+      <div class="content">
+        <p class="label"><span class="pane-badge" data-pane="B">B</span>演示网页</p>
+        <section id="more">
+          <h1>已翻到下一页</h1>
+          <p>点开中心圆，在 B 栏点后退箭头，回到上一页。</p>
+          <a href="demo-b.html">返回首页<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
+        </section>
+        <section>
+          <h1>轻点中心圆</h1>
+          <p>展开 A、B 两组导航，分别后退、前进或刷新网页。</p>
+          <a href="#more">试试翻页<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+        </section>
       </div>
-      <div class="demo-decoration decoration-b" aria-hidden="true"></div>
+      <img class="landscape" src="harbor.svg" alt="">
     </main>
   </body>
 </html>

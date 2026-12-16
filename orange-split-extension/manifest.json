@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "橙线分屏",
   "short_name": "橙线分屏",
-  "version": "1.8.0",
-  "description": "用一条可拖动、可旋转的橙色细线同时查看两个网页。",
+  "version": "2.0.0",
+  "description": "拖动橙线自由分屏，轻点中心圆，分别后退、前进或刷新两个网页。",
   "minimum_chrome_version": "102",
   "icons": {
     "16": "icons/icon-16.png",

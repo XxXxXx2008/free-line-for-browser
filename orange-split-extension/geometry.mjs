@@ -166,3 +166,65 @@ export function rotateLineAroundPivot({
     ),
   };
 }
+
+// Keep the icons upright. The long axis of each pill follows the nearest
+// screen axis, even when the boundary is diagonal or upside down.
+export function navigationLayout({ width, height, angle, centerX, centerY }) {
+  const radians = (angle * Math.PI) / 180;
+  const nx = Math.sin(radians);
+  const ny = -Math.cos(radians);
+  const vertical = (Math.abs(nx) > Math.abs(ny) && height >= 208) || width < 208;
+  const axis = vertical ? width : height;
+  const cross = vertical ? height : width;
+  const origin = vertical ? centerX : centerY;
+  const across = vertical ? centerY : centerX;
+  const normal = vertical ? nx : ny;
+  const tangent = vertical ? ny : nx;
+  const sign = normal < 0 ? -1 : 1;
+  // 44px buttons, 40px page label, 4px gaps and 6px padding.
+  const halfLength = 98;
+  const halfDepth = 28;
+  const margin = 8;
+  const minOffset = halfDepth + 32;
+  const limit = (point, extent, half) =>
+    Math.max(half + margin, Math.min(point, extent - half - margin));
+  const distance = Math.abs(tangent) * halfLength + Math.abs(normal) * halfDepth + 32;
+  const nearStart = origin < minOffset + halfDepth + margin;
+  const nearEnd = axis - origin < minOffset + halfDepth + margin;
+
+  function position(side) {
+    const direction = sign * side;
+    let offset = limit(origin + direction * Math.max(minOffset, distance * Math.abs(normal)), axis, halfDepth);
+    let lateral = limit(across + side * tangent * distance, cross, halfLength);
+    // At an edge, stack both labeled rows on the roomy side of the grip.
+    if (nearStart || nearEnd) {
+      const room = nearStart ? 1 : -1;
+      offset = origin + room * (minOffset + (room === direction ? 0 : 64));
+      lateral = limit(across, cross, halfLength);
+    }
+    return vertical
+      ? { x: offset - centerX, y: lateral - centerY }
+      : { x: lateral - centerX, y: offset - centerY };
+  }
+
+  return { vertical, positive: position(1), negative: position(-1) };
+}
+
+// Largest axis-aligned content area against the visible corner. Only the
+// built-in examples reflow into this rectangle. Real pages keep their size.
+export function demoInsets({ width, height, centerX, centerY, angle }, direction) {
+  const radians = (angle * Math.PI) / 180;
+  const nx = Math.sin(radians) * direction;
+  const ny = -Math.cos(radians) * direction;
+  const x = Math.abs(nx);
+  const y = Math.abs(ny);
+  const distance = (nx > 0 ? width - centerX : centerX) * x +
+    (ny > 0 ? height - centerY : centerY) * y;
+  let w = x < EPSILON ? width : Math.min(width, distance / (2 * x));
+  let h = y < EPSILON ? height : Math.min(height, distance / (2 * y));
+  if (w === width && y > EPSILON) h = Math.min(height, (distance - w * x) / y);
+  if (h === height && x > EPSILON) w = Math.min(width, (distance - h * y) / x);
+  const dx = Math.max(0, width - w);
+  const dy = Math.max(0, height - h);
+  return [ny > 0 ? dy : 0, nx < 0 ? dx : 0, ny < 0 ? dy : 0, nx > 0 ? dx : 0];
+}

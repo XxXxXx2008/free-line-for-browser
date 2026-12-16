@@ -1,5 +1,5 @@
-import { spawn, spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,6 +13,7 @@ const profileDirectory = path.join(
   "artifacts",
   "edge-popup-test-profile",
 );
+mkdirSync(path.join(workspaceDirectory, "artifacts"), { recursive: true });
 const pageUrl = "http://127.0.0.1:8123/popup.html";
 
 const edge = spawn(
@@ -20,8 +21,8 @@ const edge = spawn(
   [
     "--headless",
     "--disable-gpu",
-    "--no-sandbox",
     "--hide-scrollbars",
+    "--window-size=1280,880",
     "--no-first-run",
     "--no-default-browser-check",
     `--remote-debugging-port=${port}`,
@@ -96,6 +97,10 @@ try {
   const target = await findPageTarget();
   client = connect(target.webSocketDebuggerUrl);
   await client.ready;
+  client.socket.addEventListener("message", ({ data }) => {
+    const packet = JSON.parse(data);
+    if (packet.method === "Runtime.exceptionThrown") console.error(packet.params.exceptionDetails.exception?.description);
+  });
   await client.send("Runtime.enable");
   await client.send("Page.enable");
   await delay(300);
@@ -240,13 +245,13 @@ try {
     throw new Error("Center rotation control did not appear.");
   }
 
-  await delay(5200);
+  await delay(4350);
   const hiddenAgain = await client.send("Runtime.evaluate", {
-    expression: `document.querySelector("#rotateHandle").hidden`,
+    expression: `document.querySelector("#rotateHandle").hidden && document.querySelector("#navPositive").inert && document.querySelector("#dragGrip").getAttribute("aria-expanded") === "false"`,
     returnByValue: true,
   });
   if (hiddenAgain.result.value !== true) {
-    throw new Error("Center rotation control did not hide after five seconds.");
+    throw new Error("Center rotation control did not hide after four seconds.");
   }
 
   await client.send("Page.navigate", {
@@ -278,7 +283,7 @@ try {
   }
 
   console.log(
-    "Rotation controls passed: two endpoints visible by default; center button expires after 5 seconds.",
+    "Rotation controls passed: two endpoints visible by default; center button expires after 4 seconds.",
   );
 
   await client.send("Page.navigate", {
@@ -364,7 +369,7 @@ try {
 
   await client.send("Runtime.evaluate", {
     expression: `document.querySelector("#backColorToggle").click();
-      document.querySelectorAll(".nav-color-swatch")[2].click();
+      document.querySelectorAll(".nav-color-swatch")[4].click();
       document.querySelector("#forwardColorToggle").click();
       document.querySelectorAll(".nav-color-swatch")[5].click();`,
   });
@@ -378,17 +383,17 @@ try {
         .getPropertyValue("--nav-forward-color")
         .trim(),
       popoverOpen: !document.querySelector("#navColorPopover").hidden,
-      kicker: document.querySelector(".panel-kicker").textContent.trim(),
+      heading: document.querySelector("#appearanceTitle").textContent.trim(),
       title: document.querySelector(".panel-header h1").textContent.trim(),
     }))()`,
     returnByValue: true,
   });
   if (
-    navColorState.result.value.backColor !== "#ff761a" ||
+    navColorState.result.value.backColor !== "#e8a317" ||
     navColorState.result.value.forwardColor !== "#39a96b" ||
     navColorState.result.value.popoverOpen !== true ||
-    navColorState.result.value.kicker !== "这里是设置喵" ||
-    navColorState.result.value.title !== "选择两个网页"
+    navColorState.result.value.heading !== "分屏线与导航" ||
+    navColorState.result.value.title !== "分屏设置"
   ) {
     throw new Error(
       `Navigation colors or settings titles are incorrect: ${JSON.stringify(
@@ -569,11 +574,20 @@ try {
   });
   await delay(500);
 
+  const initialNav = await client.send("Runtime.evaluate", {
+    expression: `Array.from(document.querySelectorAll(".nav-cluster")).every(
+      el => el.inert && getComputedStyle(el).visibility === "hidden"
+    )`, returnByValue: true,
+  });
+  if (!initialNav.result.value) throw new Error("Idle navigation must be hidden.");
+  await client.send("Runtime.evaluate", { expression: `document.querySelector("#dragGrip").click()` });
+  await delay(425);
   const navigationLayout = await client.send("Runtime.evaluate", {
     expression: `(() => {
       const left = document.querySelector("#leftHandle").getBoundingClientRect();
       const right = document.querySelector("#rightHandle").getBoundingClientRect();
       return {
+        open: document.querySelector("#dragGrip").getAttribute("aria-expanded"),
         buttons: document.querySelectorAll(".nav-button").length,
         clusters: document.querySelectorAll(".nav-cluster").length,
         rotorTransform: getComputedStyle(
@@ -617,6 +631,7 @@ try {
     returnByValue: true,
   });
   if (
+    navigationLayout.result.value.open !== "true" ||
     navigationLayout.result.value.buttons !== 6 ||
     navigationLayout.result.value.clusters !== 2 ||
     navigationLayout.result.value.rotorTransform === "none" ||
@@ -625,10 +640,10 @@ try {
     navigationLayout.result.value.paneAClipPath !== "none" ||
     !(navigationLayout.result.value.paneAMaskWidth > 0) ||
     navigationLayout.result.value.handlesInViewport !== true ||
-    navigationLayout.result.value.backBackground !== "rgb(128, 240, 255)" ||
-    navigationLayout.result.value.backColor !== "rgb(23, 104, 117)" ||
-    navigationLayout.result.value.forwardBackground !== "rgb(255, 168, 243)" ||
-    navigationLayout.result.value.forwardColor !== "rgb(157, 60, 140)"
+    navigationLayout.result.value.backBackground !== "rgb(255, 225, 204)" ||
+    navigationLayout.result.value.backColor !== "rgb(102, 53, 25)" ||
+    navigationLayout.result.value.forwardBackground !== "rgb(204, 235, 227)" ||
+    navigationLayout.result.value.forwardColor !== "rgb(24, 79, 69)"
   ) {
     throw new Error(
       `Navigation layout is incorrect: ${JSON.stringify(
@@ -683,19 +698,49 @@ try {
     throw new Error("Negative-side back button did not control pane B.");
   }
 
-  await client.send("Runtime.evaluate", {
-    expression: `document.querySelector("#paneA").contentWindow.__navigationTest = 1;
-      document
-        .querySelector('#navPositive [data-command="reload"]')
-        .click()`,
-  });
-  await delay(350);
   const paneAReloaded = await client.send("Runtime.evaluate", {
-    expression: `document.querySelector("#paneA").contentWindow.__navigationTest === undefined`,
+    expression: `new Promise(resolve => {
+      const frame = document.querySelector("#paneA");
+      frame.contentWindow.__navigationTest = 1;
+      frame.addEventListener("load", () => resolve(frame.contentWindow.__navigationTest === undefined), { once: true });
+      setTimeout(() => resolve(false), 3000);
+      document.querySelector('#navPositive [data-command="reload"]').click();
+    })`,
+    awaitPromise: true,
     returnByValue: true,
   });
   if (paneAReloaded.result.value !== true) {
     throw new Error("Positive-side reload button did not reload pane A.");
+  }
+
+  // Interleave navigations, then rewind A even though B navigated last.
+  await client.send("Runtime.evaluate", {
+    expression: `document.querySelector("#paneA").contentWindow.location.hash = "more"`,
+  });
+  await delay(120);
+  await client.send("Runtime.evaluate", {
+    expression: `document.querySelector("#paneB").contentWindow.location.hash = "more"`,
+  });
+  await delay(120);
+  for (const [side, action, hashA, hashB] of [
+    ["Positive", "back", "", "#more"],
+    ["Negative", "back", "", ""],
+    ["Negative", "forward", "", "#more"],
+    ["Positive", "forward", "#more", "#more"],
+    ["Negative", "back", "#more", ""],
+    ["Negative", "forward", "#more", "#more"],
+  ]) {
+    await client.send("Runtime.evaluate", {
+      expression: `document.querySelector('#nav${side} [data-command="${action}"]').click()`,
+    });
+    await delay(180);
+    const actual = await client.send("Runtime.evaluate", {
+      expression: `["A", "B"].map(name => document.getElementById("pane" + name).contentWindow.location.hash)`,
+      returnByValue: true,
+    });
+    if (actual.result.value.join(",") !== [hashA, hashB].join(",")) {
+      throw new Error(`Wrong pane changed for ${side} ${action}: ${actual.result.value}`);
+    }
   }
 
   const navigationShot = await client.send("Page.captureScreenshot", {
@@ -795,10 +840,9 @@ try {
     "Video-safe mode passed: rectangular rendering activates during playback and restores free-angle mode after pause.",
   );
 } finally {
-  if (client) {
+  if (client?.socket.readyState === WebSocket.OPEN) {
+    await Promise.race([client.send("Browser.close").catch(() => {}), delay(750)]);
     client.socket.close();
   }
-  spawnSync("taskkill", ["/PID", String(edge.pid), "/T", "/F"], {
-    stdio: "ignore",
-  });
+  if (edge.exitCode === null) edge.kill();
 }
